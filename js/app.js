@@ -1,5 +1,11 @@
 const STORAGE_KEY = "hornosControlPerfiles";
 
+const SUPABASE_CONFIG = window.PPMS_SUPABASE_CONFIG;
+if (!SUPABASE_CONFIG?.url || !SUPABASE_CONFIG?.anonKey || SUPABASE_CONFIG.url.includes("TU_PROYECTO")) {
+    throw new Error("Falta configurar la URL y la clave pública de Supabase.");
+}
+const supabase = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+
 const ROLE_PERMISSIONS = {
     admin: { canAddHorno: true, canAddPerfil: true, canDelete: true, canManagePerfiladoras: true },
     nivel1: { canAddHorno: true, canAddPerfil: true, canDelete: false, canManagePerfiladoras: false },
@@ -32,31 +38,6 @@ function hasPermission(permission) {
     return ROLE_PERMISSIONS[role]?.[permission] || false;
 }
 
-async function apiRequest(url, options = {}) {
-    const response = await fetch(url, {
-        credentials: "same-origin",
-        ...options,
-        headers: { ...(options.headers || {}) }
-    });
-    if (!response.ok) {
-        let message = `Error del servidor (${response.status}).`;
-        try {
-            const payload = await response.json();
-            if (payload.error) message = payload.error;
-        } catch {
-            // Conserva el mensaje HTTP si el servidor no devolvió JSON.
-        }
-        const error = new Error(message);
-        error.status = response.status;
-        throw error;
-    }
-    if (response.status === 204) return null;
-    if ((response.headers.get("content-type") || "").includes("application/json")) {
-        return response.json();
-    }
-    return response.blob();
-}
-
 function mostrarInicioSesion() {
     document.getElementById("loginView").classList.remove("hidden");
     document.getElementById("appView").classList.add("hidden");
@@ -73,25 +54,17 @@ async function iniciarAplicacionAutenticada() {
 }
 
 async function cerrarSesion() {
-    try {
-        await apiRequest("/api/logout", { method: "POST" });
-        currentUser = null;
-        hornos = [];
-        eliminados = [];
-        perfiladoras = [];
-        mostrarInicioSesion();
-    } catch (error) {
-        if (error.status === 401) {
-            currentUser = null;
-            hornos = [];
-            eliminados = [];
-            perfiladoras = [];
-            mostrarInicioSesion();
-            return;
-        }
+    const { error } = await supabase.auth.signOut();
+    if (error) {
         console.error("No se pudo cerrar la sesión:", error);
         alert(error.message);
+        return;
     }
+    currentUser = null;
+    hornos = [];
+    eliminados = [];
+    perfiladoras = [];
+    mostrarInicioSesion();
 }
 
 function validarNoVacio(valor, mensaje) {
@@ -135,15 +108,20 @@ function nuevoId() {
 }
 
 async function cargarHornos() {
-    const saved = await apiRequest("/api/state");
-    const stored = saved.state;
+    const { data, error } = await supabase
+        .from("app_state")
+        .select("state_json,revision")
+        .eq("id", 1)
+        .single();
+    if (error) throw error;
+    const stored = data.state_json;
     if (
         !stored ||
         !Array.isArray(stored.hornos) ||
         !Array.isArray(stored.eliminados) ||
         !Array.isArray(stored.perfiladoras) ||
-        !Number.isSafeInteger(saved.revision) ||
-        saved.revision < 1
+        !Number.isSafeInteger(data.revision) ||
+        data.revision < 1
     ) {
         throw new Error("Los datos guardados en Supabase tienen un formato no válido. No se modificaron.");
     }
@@ -151,23 +129,42 @@ async function cargarHornos() {
     hornos = stored.hornos;
     eliminados = stored.eliminados;
     perfiladoras = stored.perfiladoras;
-    stateRevision = saved.revision;
+    stateRevision = data.revision;
 }
 
 async function guardarPdfLocal(file) {
-    const result = await apiRequest("/api/pdfs", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/pdf",
-            "X-PDF-Filename": encodeURIComponent(file.name)
-        },
-        body: file
+    const pdfId = crypto.randomUUID();
+    const storagePath = `${pdfId}/${file.name}`;
+    const { error: uploadError } = await supabase.storage
+        .from("ppms-pdfs")
+        .upload(storagePath, file, { contentType: "application/pdf", upsert: false });
+    if (uploadError) throw uploadError;
+
+    const { error: insertError } = await supabase.from("pdfs").insert({
+        id: pdfId,
+        filename: file.name,
+        storage_path: storagePath,
+        created_by: (await supabase.auth.getUser()).data.user?.id
     });
-    return result.id;
+    if (insertError) {
+        await supabase.storage.from("ppms-pdfs").remove([storagePath]);
+        throw insertError;
+    }
+    return pdfId;
 }
 
 async function obtenerPdfLocal(pdfId) {
-    return apiRequest(`/api/pdfs/${encodeURIComponent(pdfId)}`);
+    const { data, error } = await supabase
+        .from("pdfs")
+        .select("storage_path")
+        .eq("id", pdfId)
+        .single();
+    if (error) throw error;
+    const { data: file, error: downloadError } = await supabase.storage
+        .from("ppms-pdfs")
+        .download(data.storage_path);
+    if (downloadError) throw downloadError;
+    return file;
 }
 
 async function guardarHornos() {
@@ -177,15 +174,23 @@ async function guardarHornos() {
     }
     saveInProgress = true;
     try {
-        const result = await apiRequest("/api/state", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                state: { hornos, eliminados, perfiladoras },
-                revision: stateRevision
+        const { data, error } = await supabase
+            .from("app_state")
+            .update({
+                state_json: { hornos, eliminados, perfiladoras },
+                revision: stateRevision + 1
             })
-        });
-        stateRevision = result.revision;
+            .eq("id", 1)
+            .eq("revision", stateRevision)
+            .select("revision")
+            .maybeSingle();
+        if (error) throw error;
+        if (!data) {
+            const conflict = new Error("Los datos cambiaron en otro navegador. Recarga antes de guardar.");
+            conflict.status = 409;
+            throw conflict;
+        }
+        stateRevision = data.revision;
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({ hornos, eliminados, perfiladoras }));
         } catch (error) {
@@ -711,14 +716,27 @@ function seleccionarPerfiladoraYSubir() {
 async function initializeApp() {
     try {
         limpiarCredencialesLocales();
-        const session = await apiRequest("/api/session");
-        currentUser = session.user;
-        await iniciarAplicacionAutenticada();
-    } catch (error) {
-        if (error.status === 401) {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (!sessionData.session) {
             mostrarInicioSesion();
             return;
         }
+        const authUser = sessionData.session.user;
+        const { data: profile, error: profileError } = await supabase
+            .from("profiles")
+            .select("username,role")
+            .eq("id", authUser.id)
+            .single();
+        if (profileError) throw profileError;
+        currentUser = {
+            id: authUser.id,
+            user: profile.username || authUser.email,
+            role: profile.role,
+            email: authUser.email
+        };
+        await iniciarAplicacionAutenticada();
+    } catch (error) {
         console.error("No se pudo iniciar la aplicación:", error);
         alert(`No se pudo iniciar la aplicación: ${error.message}`);
     }
@@ -731,15 +749,22 @@ document.getElementById("loginForm").addEventListener("submit", async (event) =>
     submitButton.disabled = true;
     errorElement.textContent = "";
     try {
-        const session = await apiRequest("/api/login", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                username: document.getElementById("username").value.trim(),
-                password: document.getElementById("password").value
-            })
-        });
-        currentUser = session.user;
+        const email = document.getElementById("username").value.trim();
+        const password = document.getElementById("password").value;
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        const { data: profile, error: profileError } = await supabase
+            .from("profiles")
+            .select("username,role")
+            .eq("id", data.user.id)
+            .single();
+        if (profileError) throw profileError;
+        currentUser = {
+            id: data.user.id,
+            user: profile.username || data.user.email,
+            role: profile.role,
+            email: data.user.email
+        };
         document.getElementById("password").value = "";
         await iniciarAplicacionAutenticada();
     } catch (error) {
