@@ -23,7 +23,7 @@
             <span class="eyebrow">ACCESO SEGURO</span>
             <h2>Iniciar sesión</h2>
             <p>Ingresa con el usuario que configuró el administrador del sistema.</p>
-            <label for="username">Usuario<input id="username" name="username" autocomplete="username" required></label>
+            <label for="username">Correo electrónico<input id="username" name="username" type="email" autocomplete="username" required></label>
             <label for="password">Contraseña<input id="password" name="password" type="password" autocomplete="current-password" required></label>
             <p id="loginError" class="login-error" role="alert" aria-live="polite"></p>
             <button id="loginButton" class="button-primary" type="submit">Entrar</button>
@@ -44,6 +44,31 @@
                     <p>Consulta equipos, administra perfiladoras y comparte el historial de perfiles mediante Supabase.</p>
                 </div>
                 <button id="altaButton" class="button-primary" onclick="toggleAlta()">+ Alta de horno</button>
+            </section>
+            <section id="usersSection" class="content-section hidden">
+                <div class="section-heading">
+                    <div>
+                        <span class="eyebrow">ADMINISTRACIÓN</span>
+                        <h2>Usuarios y permisos</h2>
+                    </div>
+                </div>
+                <form id="createUserForm" class="form-panel">
+                    <div class="form-grid">
+                        <label for="newUserName">Nombre de usuario<input id="newUserName" required></label>
+                        <label for="newUserEmail">Correo<input id="newUserEmail" type="email" required></label>
+                        <label for="newUserPassword">Contraseña<input id="newUserPassword" type="password" minlength="8" required></label>
+                        <label for="newUserRole">Nivel
+                            <select id="newUserRole">
+                                <option value="nivel1">Técnico</option>
+                                <option value="nivel2">Supervisor</option>
+                                <option id="newUserEngineerOption" value="nivel3">Ingeniero</option>
+                                <option id="newUserAdminOption" value="admin">Administrador</option>
+                            </select>
+                        </label>
+                    </div>
+                    <button class="button-primary" type="submit">Dar de alta usuario</button>
+                    <p id="createUserError" class="login-error" role="alert"></p>
+                </form>
             </section>
             <div id="alta" class="form-panel hidden">
                 <div class="form-grid">
@@ -103,29 +128,4 @@
                 <div>
                     <span class="eyebrow">HISTORIAL DEL EQUIPO</span>
                     <h2 id="titulo"></h2>
-                </div>
-                <button id="nuevoPerfilBtn" class="button-primary" onclick="nuevoPerfil()">+ Agregar perfil</button>
-            </div>
-            <div id="selectorPerfiladora" class="profile-selector hidden">
-                <label for="perfiladoraSeleccionada">Perfiladora utilizada para realizar este perfil</label>
-                <select id="perfiladoraSeleccionada"></select>
-                <button type="button" onclick="seleccionarPerfiladoraYSubir()">Continuar y seleccionar PDF</button>
-                <button type="button" class="button-secondary" onclick="cancelarSeleccionPerfiladora()">Cancelar</button>
-            </div>
-            <table>
-                <thead>
-                    <tr>
-                        <th>Fecha</th>
-                        <th>Perfil</th>
-                    </tr>
-                </thead>
-                <tbody id="historial"></tbody>
-            </table>
-        </div>
-    </main>
-
-    <script src="js/supabase-config.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.js"></script>
-    <script src="js/app.js"></script>
-</body>
-</html>
+       
