@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Axiom | Control de Hornos SMT</title>
+    <link rel="stylesheet" href="css/estilos.css">
+</head>
+<body>
+    <header>
+        <div class="brand-lockup" aria-label="Axiom">
+            <span class="brand-mark" aria-hidden="true">A</span>
+            <span class="brand-name">AXIOM</span>
+        </div>
+        <div class="header-divider" aria-hidden="true"></div>
+        <div class="header-title">
+            <h1>Process Profile Management System</h1>
+            <p>Control de perfiles de hornos SMT</p>
+        </div>
+    </header>
+
+    <main id="loginView" class="login-view">
+        <form id="loginForm" class="form-panel login-panel">
+            <span class="eyebrow">ACCESO SEGURO</span>
+            <h2>Iniciar sesión</h2>
+            <p>Ingresa con el usuario que configuró el administrador del sistema.</p>
+            <label for="username">Usuario<input id="username" name="username" autocomplete="username" required></label>
+            <label for="password">Contraseña<input id="password" name="password" type="password" autocomplete="current-password" required></label>
+            <p id="loginError" class="login-error" role="alert" aria-live="polite"></p>
+            <button id="loginButton" class="button-primary" type="submit">Entrar</button>
+        </form>
+    </main>
+
+    <main id="appView" class="hidden">
+        <div class="toolbar">
+            <span class="local-status"><span class="status-dot" aria-hidden="true"></span><span id="cloudStatus">Supabase</span></span>
+            <button id="logoutButton" class="button-secondary" type="button">Cerrar sesión</button>
+        </div>
+
+        <div id="home">
+            <section class="page-intro">
+                <div>
+                    <span class="eyebrow">PANEL DE OPERACIÓN</span>
+                    <h2>Control de hornos</h2>
+                    <p>Consulta equipos, administra perfiladoras y comparte el historial de perfiles mediante Supabase.</p>
+                </div>
+                <button id="altaButton" class="button-primary" onclick="toggleAlta()">+ Alta de horno</button>
+            </section>
+            <div id="alta" class="form-panel hidden">
+                <div class="form-grid">
+                    <label for="equipo">Número de equipo<input id="equipo" placeholder="Ej. Horno 01"></label>
+                    <label for="tipo">Tipo de horno<select id="tipo">
+                        <option>Convección</option>
+                        <option>Vacío</option>
+                        <option>Curado</option>
+                    </select></label>
+                    <label for="linea">Línea<input id="linea" placeholder="Ej. Línea 1"></label>
+                </div>
+                <button onclick="guardarHorno()">Guardar horno</button>
+            </div>
+            <section class="profile-machines-section content-section">
+                <div class="section-heading">
+                    <div>
+                        <span class="eyebrow">HERRAMIENTAS</span>
+                        <h2>Registro de perfiladoras</h2>
+                    </div>
+                    <button id="altaPerfiladoraButton" type="button" class="button-secondary" onclick="toggleAltaPerfiladora()">+ Alta de perfiladora</button>
+                </div>
+                <div id="altaPerfiladora" class="form-panel hidden">
+                    <div class="form-grid">
+                        <label for="perfiladoraModelo">Modelo<input id="perfiladoraModelo" type="text" placeholder="Modelo" required></label>
+                        <label for="perfiladoraFolioScrap">Folio de Scrap<input id="perfiladoraFolioScrap" type="text" placeholder="Folio de Scrap" required></label>
+                        <label for="perfiladoraSerie">Número de serie<input id="perfiladoraSerie" type="text" placeholder="Número de serie" required></label>
+                        <label for="perfiladoraCiclosPermitidos">Ciclos permitidos<input id="perfiladoraCiclosPermitidos" type="number" min="1" step="1" placeholder="Cantidad de ciclos" required></label>
+                    </div>
+                    <button type="button" onclick="guardarPerfiladora()">Guardar perfiladora</button>
+                </div>
+                <div id="perfiladoras" class="grid"></div>
+            </section>
+            <section class="content-section">
+                <div class="section-heading">
+                    <div>
+                        <span class="eyebrow">EQUIPOS</span>
+                        <h2>Hornos registrados</h2>
+                    </div>
+                </div>
+                <div id="hornos" class="grid"></div>
+            </section>
+
+            <section class="content-section history-section">
+                <div class="section-heading">
+                    <div>
+                        <span class="eyebrow">REGISTRO</span>
+                        <h2>Historial de eliminados</h2>
+                    </div>
+                </div>
+                <div id="eliminados"></div>
+            </section>
+        </div>
+
+        <div id="detalle" class="hidden">
+            <div class="detail-heading">
+                <button class="button-secondary" onclick="volver()">← Regresar</button>
+                <div>
+                    <span class="eyebrow">HISTORIAL DEL EQUIPO</span>
+                    <h2 id="titulo"></h2>
+                </div>
+                <button id="nuevoPerfilBtn" class="button-primary" onclick="nuevoPerfil()">+ Agregar perfil</button>
+            </div>
+            <div id="selectorPerfiladora" class="profile-selector hidden">
+                <label for="perfiladoraSeleccionada">Perfiladora utilizada para realizar este perfil</label>
+                <select id="perfiladoraSeleccionada"></select>
+                <button type="button" onclick="seleccionarPerfiladoraYSubir()">Continuar y seleccionar PDF</button>
+                <button type="button" class="button-secondary" onclick="cancelarSeleccionPerfiladora()">Cancelar</button>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Fecha</th>
+                        <th>Perfil</th>
+                    </tr>
+                </thead>
+                <tbody id="historial"></tbody>
+            </table>
+        </div>
+    </main>
+
+    <script src="js/app.js"></script>
+</body>
+</html>

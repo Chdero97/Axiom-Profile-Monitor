@@ -1,0 +1,753 @@
+const STORAGE_KEY = "hornosControlPerfiles";
+
+const ROLE_PERMISSIONS = {
+    admin: { canAddHorno: true, canAddPerfil: true, canDelete: true, canManagePerfiladoras: true },
+    nivel1: { canAddHorno: true, canAddPerfil: true, canDelete: false, canManagePerfiladoras: false },
+    nivel2: { canAddHorno: true, canAddPerfil: true, canDelete: true, canManagePerfiladoras: true },
+    nivel3: { canAddHorno: true, canAddPerfil: true, canDelete: true, canManagePerfiladoras: true },
+    nivel4: { canAddHorno: true, canAddPerfil: true, canDelete: true, canManagePerfiladoras: true }
+};
+
+let hornos = [];
+let eliminados = [];
+let perfiladoras = [];
+let currentUser = null;
+let stateRevision = 0;
+let saveInProgress = false;
+
+function getCurrentUser() {
+    return currentUser.user;
+}
+
+function getCurrentUserObject() {
+    return currentUser;
+}
+
+function currentUserRole() {
+    return getCurrentUserObject().role;
+}
+
+function hasPermission(permission) {
+    const role = currentUserRole();
+    return ROLE_PERMISSIONS[role]?.[permission] || false;
+}
+
+async function apiRequest(url, options = {}) {
+    const response = await fetch(url, {
+        credentials: "same-origin",
+        ...options,
+        headers: { ...(options.headers || {}) }
+    });
+    if (!response.ok) {
+        let message = `Error del servidor (${response.status}).`;
+        try {
+            const payload = await response.json();
+            if (payload.error) message = payload.error;
+        } catch {
+            // Conserva el mensaje HTTP si el servidor no devolvió JSON.
+        }
+        const error = new Error(message);
+        error.status = response.status;
+        throw error;
+    }
+    if (response.status === 204) return null;
+    if ((response.headers.get("content-type") || "").includes("application/json")) {
+        return response.json();
+    }
+    return response.blob();
+}
+
+function mostrarInicioSesion() {
+    document.getElementById("loginView").classList.remove("hidden");
+    document.getElementById("appView").classList.add("hidden");
+    document.getElementById("loginError").textContent = "";
+    document.getElementById("username").focus();
+}
+
+async function iniciarAplicacionAutenticada() {
+    await cargarHornos();
+    render();
+    document.getElementById("loginView").classList.add("hidden");
+    document.getElementById("appView").classList.remove("hidden");
+    document.getElementById("cloudStatus").textContent = `Supabase · ${getCurrentUser()}`;
+}
+
+async function cerrarSesion() {
+    try {
+        await apiRequest("/api/logout", { method: "POST" });
+        currentUser = null;
+        hornos = [];
+        eliminados = [];
+        perfiladoras = [];
+        mostrarInicioSesion();
+    } catch (error) {
+        if (error.status === 401) {
+            currentUser = null;
+            hornos = [];
+            eliminados = [];
+            perfiladoras = [];
+            mostrarInicioSesion();
+            return;
+        }
+        console.error("No se pudo cerrar la sesión:", error);
+        alert(error.message);
+    }
+}
+
+function validarNoVacio(valor, mensaje) {
+    if (!valor || !valor.trim()) {
+        alert(mensaje);
+        return false;
+    }
+    return true;
+}
+
+function pedirMotivo(tipo) {
+    const motivo = prompt(`Escribe el motivo por el que se borra este ${tipo}:`);
+
+    if (motivo === null) return null;
+
+    const texto = motivo.trim();
+
+    if (!texto) {
+        alert("Debes escribir un motivo antes de borrar.");
+        return null;
+    }
+
+    return texto;
+}
+
+function getUsuarioActual() {
+    return getCurrentUser() || "Sin usuario";
+}
+
+function limpiarCredencialesLocales() {
+    try {
+        localStorage.removeItem("hornosUsers");
+        localStorage.removeItem("hornosSessionUser");
+    } catch (error) {
+        console.error("No se pudieron quitar las credenciales guardadas por la versión anterior:", error);
+    }
+}
+
+function nuevoId() {
+    return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+async function cargarHornos() {
+    const saved = await apiRequest("/api/state");
+    const stored = saved.state;
+    if (
+        !stored ||
+        !Array.isArray(stored.hornos) ||
+        !Array.isArray(stored.eliminados) ||
+        !Array.isArray(stored.perfiladoras) ||
+        !Number.isSafeInteger(saved.revision) ||
+        saved.revision < 1
+    ) {
+        throw new Error("Los datos guardados en Supabase tienen un formato no válido. No se modificaron.");
+    }
+
+    hornos = stored.hornos;
+    eliminados = stored.eliminados;
+    perfiladoras = stored.perfiladoras;
+    stateRevision = saved.revision;
+}
+
+async function guardarPdfLocal(file) {
+    const result = await apiRequest("/api/pdfs", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/pdf",
+            "X-PDF-Filename": encodeURIComponent(file.name)
+        },
+        body: file
+    });
+    return result.id;
+}
+
+async function obtenerPdfLocal(pdfId) {
+    return apiRequest(`/api/pdfs/${encodeURIComponent(pdfId)}`);
+}
+
+async function guardarHornos() {
+    if (saveInProgress) {
+        alert("Hay otra operación de guardado en curso. Espera a que termine.");
+        return false;
+    }
+    saveInProgress = true;
+    try {
+        const result = await apiRequest("/api/state", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                state: { hornos, eliminados, perfiladoras },
+                revision: stateRevision
+            })
+        });
+        stateRevision = result.revision;
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ hornos, eliminados, perfiladoras }));
+        } catch (error) {
+            console.error("Supabase guardó los datos, pero no se pudo actualizar la copia local:", error);
+            alert("Los datos se guardaron en Supabase, pero no se pudo actualizar la copia local de este navegador.");
+        }
+        return true;
+    } catch (error) {
+        console.error("No se pudo guardar la información en Supabase:", error);
+        alert(`No se pudo guardar en Supabase: ${error.message}`);
+        if (error.status === 409) window.setTimeout(() => window.location.reload(), 0);
+        return false;
+    } finally {
+        saveInProgress = false;
+    }
+}
+
+function ciclosDisponibles(perfiladora) {
+    return Math.max(0, Number(perfiladora.ciclosPermitidos) - Number(perfiladora.ciclosUsados || 0));
+}
+
+function obtenerPerfiladorasDisponibles() {
+    return perfiladoras.filter((perfiladora) => ciclosDisponibles(perfiladora) > 0);
+}
+
+function escaparHTML(valor) {
+    return String(valor ?? "").replace(/[&<>"']/g, (caracter) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[caracter]);
+}
+
+function toggleAltaPerfiladora() {
+    if (!hasPermission("canManagePerfiladoras")) {
+        alert("Solo el nivel Supervisor o superior puede administrar perfiladoras.");
+        return;
+    }
+    document.getElementById("altaPerfiladora").classList.toggle("hidden");
+}
+
+async function guardarPerfiladora() {
+    if (!hasPermission("canManagePerfiladoras")) {
+        alert("Solo el nivel Supervisor o superior puede administrar perfiladoras.");
+        return;
+    }
+
+    const modelo = document.getElementById("perfiladoraModelo").value.trim();
+    const folioScrap = document.getElementById("perfiladoraFolioScrap").value.trim();
+    const serie = document.getElementById("perfiladoraSerie").value.trim();
+    const ciclosPermitidos = Number(document.getElementById("perfiladoraCiclosPermitidos").value);
+
+    if (!validarNoVacio(modelo, "Debes escribir el modelo de la perfiladora.")) return;
+    if (!validarNoVacio(folioScrap, "Debes escribir el folio de Scrap.")) return;
+    if (!validarNoVacio(serie, "Debes escribir el número de serie.")) return;
+    if (!Number.isSafeInteger(ciclosPermitidos) || ciclosPermitidos < 1) {
+        alert("La cantidad de ciclos permitidos debe ser un número entero mayor que cero.");
+        return;
+    }
+    if (perfiladoras.some((item) => item.serie.toLowerCase() === serie.toLowerCase())) {
+        alert("Ya existe una perfiladora registrada con ese número de serie.");
+        return;
+    }
+
+    const nuevaPerfiladora = {
+        id: nuevoId(),
+        modelo,
+        folioScrap,
+        serie,
+        ciclosPermitidos,
+        ciclosUsados: 0
+    };
+    perfiladoras.push(nuevaPerfiladora);
+
+    if (!await guardarHornos()) {
+        perfiladoras.pop();
+        return;
+    }
+
+    ["perfiladoraModelo", "perfiladoraFolioScrap", "perfiladoraSerie", "perfiladoraCiclosPermitidos"].forEach((id) => {
+        document.getElementById(id).value = "";
+    });
+    document.getElementById("altaPerfiladora").classList.add("hidden");
+    renderPerfiladoras();
+    alert("Perfiladora registrada correctamente.");
+}
+
+function renderPerfiladoras() {
+    const contenedor = document.getElementById("perfiladoras");
+    if (!contenedor) return;
+    contenedor.innerHTML = "";
+
+    if (!perfiladoras.length) {
+        contenedor.innerHTML = '<p class="empty-state">Todavía no hay perfiladoras registradas.</p>';
+        return;
+    }
+
+    const puedeAdministrar = hasPermission("canManagePerfiladoras");
+    perfiladoras.forEach((perfiladora) => {
+        const usados = Number(perfiladora.ciclosUsados || 0);
+        const permitidos = Number(perfiladora.ciclosPermitidos || 0);
+        const agotada = ciclosDisponibles(perfiladora) === 0;
+        const estado = agotada ? "Límite alcanzado · fuera de uso" : `${ciclosDisponibles(perfiladora)} ciclos disponibles`;
+        contenedor.innerHTML += `
+            <article class="machine-card ${agotada ? "machine-card-disabled" : ""}">
+                <div class="machine-card-heading">
+                    <h3>${escaparHTML(perfiladora.modelo)}</h3>
+                    <span class="cycle-status ${agotada ? "cycle-status-disabled" : ""}">${escaparHTML(estado)}</span>
+                </div>
+                <p><strong>Folio de Scrap:</strong> ${escaparHTML(perfiladora.folioScrap)}</p>
+                <p><strong>Número de serie:</strong> ${escaparHTML(perfiladora.serie)}</p>
+                <p><strong>Ciclos:</strong> ${usados} / ${permitidos}</p>
+                <progress value="${Math.min(usados, permitidos)}" max="${permitidos || 1}"></progress>
+                ${puedeAdministrar ? `<button type="button" class="button-danger" onclick="eliminarPerfiladora('${escaparHTML(perfiladora.id)}')">Eliminar perfiladora</button>` : ""}
+            </article>
+        `;
+    });
+}
+
+async function eliminarPerfiladora(perfiladoraId) {
+    if (!hasPermission("canManagePerfiladoras")) {
+        alert("Solo el nivel Supervisor o superior puede administrar perfiladoras.");
+        return;
+    }
+
+    const index = perfiladoras.findIndex((item) => item.id === perfiladoraId);
+    if (index < 0) return;
+
+    const perfiladora = perfiladoras[index];
+    const confirmacion = confirm(
+        `¿Eliminar la perfiladora ${perfiladora.modelo} (serie ${perfiladora.serie})? Se han usado ${Number(perfiladora.ciclosUsados || 0)} de ${perfiladora.ciclosPermitidos} ciclos. Los perfiles registrados conservarán sus datos históricos.`
+    );
+    if (!confirmacion) return;
+
+    perfiladoras.splice(index, 1);
+    if (!await guardarHornos()) {
+        perfiladoras.splice(index, 0, perfiladora);
+        return;
+    }
+
+    renderPerfiladoras();
+}
+
+async function abrirPdf(hornoIndex, perfilIndex) {
+    const perfil = hornos[hornoIndex]?.perfiles[perfilIndex];
+
+    if (!perfil || !perfil.pdfId) {
+        return;
+    }
+
+    const pdfWindow = window.open("about:blank", "_blank");
+    if (!pdfWindow) {
+        alert("Permite las ventanas emergentes para abrir el PDF.");
+        return;
+    }
+
+    try {
+        const blob = await obtenerPdfLocal(perfil.pdfId);
+        if (!blob) throw new Error("No se encontró el PDF en este navegador.");
+        const url = URL.createObjectURL(blob);
+        pdfWindow.location.href = url;
+    } catch (error) {
+        pdfWindow.close();
+        console.error("No se pudo abrir el PDF local:", error);
+        alert(`No se pudo abrir el PDF local: ${error.message}`);
+    }
+}
+
+function toggleAlta() {
+    if (!hasPermission("canAddHorno")) {
+        alert("No tienes permiso para dar de alta hornos.");
+        return;
+    }
+
+    alta.classList.toggle("hidden");
+}
+
+function color(daysLeft) {
+    if (daysLeft === null || daysLeft === undefined) return "red";
+    if (daysLeft > 10) return "green";
+    if (daysLeft > 5) return "yellow";
+    return "red";
+}
+
+function diasRestantes(expirationISO) {
+    if (!expirationISO) return null;
+    const msDay = 24 * 60 * 60 * 1000;
+    return Math.ceil((new Date(expirationISO) - new Date()) / msDay);
+}
+
+async function guardarHorno() {
+    if (!hasPermission("canAddHorno")) {
+        alert("No tienes permiso para dar de alta hornos.");
+        return;
+    }
+
+    const usuario = getUsuarioActual();
+
+    if (!validarNoVacio(equipo.value, "Debes escribir el número de equipo.")) {
+        equipo.focus();
+        return;
+    }
+
+    if (!validarNoVacio(linea.value, "Debes escribir la línea.")) {
+        linea.focus();
+        return;
+    }
+
+    const nuevoHorno = {
+        id: nuevoId(),
+        equipo: equipo.value.trim(),
+        tipo: tipo.value,
+        linea: linea.value.trim(),
+        usuario,
+        perfiles: []
+    };
+    hornos.push(nuevoHorno);
+
+    if (!await guardarHornos()) {
+        hornos.pop();
+        return;
+    }
+
+    equipo.value = "";
+    linea.value = "";
+    render();
+}
+
+function render() {
+    const c = document.getElementById("hornos");
+    const e = document.getElementById("eliminados");
+    const permiteEliminar = hasPermission("canDelete");
+    c.innerHTML = "";
+    e.innerHTML = "";
+    renderPerfiladoras();
+
+    hornos.forEach((h, i) => {
+        let indicador = '<div class="counter red">🔴 SIN PERFIL</div>';
+
+        if (h.perfiles.length) {
+            const last = h.perfiles[h.perfiles.length - 1];
+            let daysLeft = null;
+            if (last.expirationISO) {
+                daysLeft = diasRestantes(last.expirationISO);
+            } else if (last.fechaISO && last.validityDays) {
+                const exp = new Date(new Date(last.fechaISO).getTime() + (last.validityDays || 15) * 24 * 60 * 60 * 1000).toISOString();
+                daysLeft = diasRestantes(exp);
+            }
+
+            const label = daysLeft === null ? 'Sin información' : (daysLeft <= 0 ? 'Vencido' : `${daysLeft} días restantes`);
+
+            indicador = `
+                <div class="counter ${color(daysLeft)}">
+                    ${label}
+                </div>
+            `;
+        }
+
+        c.innerHTML += `
+            <div class="card">
+                <h3>${escaparHTML(h.equipo)}</h3>
+                <p>${escaparHTML(h.tipo)}</p>
+                <p>${escaparHTML(h.linea)}</p>
+                ${indicador}
+                <button onclick="ver(${i})">Ver historial</button>
+                ${permiteEliminar ? `<button onclick="borrarHorno(${i})">Borrar horno</button>` : ""}
+            </div>
+        `;
+    });
+
+    if (!eliminados.length) {
+        e.innerHTML = "<p>No hay elementos eliminados.</p>";
+        return;
+    }
+
+    eliminados.forEach((item) => {
+        e.innerHTML += `
+            <div class="deleted-item">
+                <strong>${item.tipo === "horno" ? "Horno" : "Perfil"}:</strong>
+                ${escaparHTML(item.nombre)}<br>
+                <strong>Motivo:</strong> ${escaparHTML(item.motivo)}<br>
+                <strong>Usuario:</strong> ${escaparHTML(item.usuario || "Sin usuario")}<br>
+                <strong>Fecha:</strong> ${new Date(item.fechaEliminado).toLocaleString()}
+            </div>
+        `;
+    });
+}
+
+let actual = 0;
+
+function ver(i) {
+    actual = i;
+    home.classList.add("hidden");
+    detalle.classList.remove("hidden");
+    titulo.textContent = hornos[i].equipo;
+
+    const h = document.getElementById("historial");
+    h.innerHTML = "";
+    const puedeAgregarPerfil = hasPermission("canAddPerfil");
+    const puedeEliminar = hasPermission("canDelete");
+    const botonNuevoPerfil = document.getElementById("nuevoPerfilBtn");
+    botonNuevoPerfil.classList.toggle("hidden", !puedeAgregarPerfil);
+    botonNuevoPerfil.disabled = obtenerPerfiladorasDisponibles().length === 0;
+    botonNuevoPerfil.title = botonNuevoPerfil.disabled ? "No hay perfiladoras con ciclos disponibles." : "";
+    document.getElementById("selectorPerfiladora").classList.add("hidden");
+
+    hornos[i].perfiles.forEach((p, index) => {
+        const pdfLink = p.pdfId
+            ? `<button type="button" onclick="abrirPdf(${i}, ${index})">Abrir PDF</button>`
+            : "";
+
+        // Calculate days remaining for this profile
+        let daysLeft = null;
+        if (p.expirationISO) {
+            daysLeft = diasRestantes(p.expirationISO);
+        } else if (p.fechaISO && p.validityDays) {
+            const exp = new Date(new Date(p.fechaISO).getTime() + (p.validityDays || 15) * 24 * 60 * 60 * 1000).toISOString();
+            daysLeft = diasRestantes(exp);
+        }
+
+        const label = daysLeft === null ? 'Sin información' : (daysLeft <= 0 ? 'Vencido' : `${daysLeft} días restantes`);
+        const badge = ` <span class="small-badge ${color(daysLeft)}">${label}</span>`;
+
+        const datosPerfiladora = p.perfiladoraModelo
+            ? `<small class="profile-machine-detail">Perfiladora: ${escaparHTML(p.perfiladoraModelo)} · Serie: ${escaparHTML(p.perfiladoraSerie)} · Scrap: ${escaparHTML(p.perfiladoraFolioScrap)}</small>`
+            : '<small class="profile-machine-detail">Perfiladora: Sin dato (perfil histórico)</small>';
+
+        h.innerHTML += `
+            <tr>
+                <td>${escaparHTML(p.fecha)}</td>
+                <td>
+                    <div>${escaparHTML(p.nombre)}${badge}</div>
+                    ${datosPerfiladora}
+                    ${pdfLink}
+                    ${puedeEliminar ? `<button type="button" onclick="borrarPerfil(${i}, ${index})">Borrar perfil</button>` : ""}
+                </td>
+            </tr>
+        `;
+    });
+}
+
+async function borrarPerfil(hornoIndex, perfilIndex) {
+    if (!hasPermission("canDelete")) {
+        alert("No tienes permiso para eliminar perfiles.");
+        return;
+    }
+
+    const perfil = hornos[hornoIndex]?.perfiles[perfilIndex];
+
+    if (!perfil) return;
+
+    const motivo = pedirMotivo("perfil");
+
+    if (motivo === null) return;
+
+    eliminados.push({
+        tipo: "perfil",
+        nombre: perfil.nombre,
+        motivo,
+        usuario: getUsuarioActual(),
+        fechaEliminado: new Date().toISOString(),
+        horno: hornos[hornoIndex].equipo
+    });
+
+    hornos[hornoIndex].perfiles.splice(perfilIndex, 1);
+    if (!await guardarHornos()) {
+        await cargarHornos();
+        render();
+        return;
+    }
+    ver(hornoIndex);
+    render();
+}
+
+async function borrarHorno(hornoIndex) {
+    if (!hasPermission("canDelete")) {
+        alert("No tienes permiso para eliminar hornos.");
+        return;
+    }
+
+    const horno = hornos[hornoIndex];
+
+    if (!horno) return;
+
+    const motivo = pedirMotivo("horno");
+
+    if (motivo === null) return;
+
+    eliminados.push({
+        tipo: "horno",
+        nombre: horno.equipo,
+        motivo,
+        usuario: getUsuarioActual(),
+        fechaEliminado: new Date().toISOString(),
+        linea: horno.linea,
+        tipoHorno: horno.tipo
+    });
+
+    hornos.splice(hornoIndex, 1);
+    if (!await guardarHornos()) {
+        await cargarHornos();
+        render();
+        return;
+    }
+    render();
+}
+
+function volver() {
+    cancelarSeleccionPerfiladora();
+    detalle.classList.add("hidden");
+    home.classList.remove("hidden");
+    render();
+}
+
+function nuevoPerfil() {
+    if (!hasPermission("canAddPerfil")) {
+        alert("No tienes permiso para agregar perfiles.");
+        return;
+    }
+
+    const disponibles = obtenerPerfiladorasDisponibles();
+    if (!disponibles.length) {
+        alert("No hay perfiladoras con ciclos disponibles. Registra una nueva o revisa el conteo de ciclos.");
+        return;
+    }
+
+    const selector = document.getElementById("perfiladoraSeleccionada");
+    selector.innerHTML = disponibles.map((perfiladora) => `
+        <option value="${escaparHTML(perfiladora.id)}">
+            ${escaparHTML(perfiladora.modelo)} · Serie ${escaparHTML(perfiladora.serie)} · ${ciclosDisponibles(perfiladora)} ciclos disponibles
+        </option>
+    `).join("");
+    document.getElementById("selectorPerfiladora").classList.remove("hidden");
+}
+
+function cancelarSeleccionPerfiladora() {
+    const selector = document.getElementById("selectorPerfiladora");
+    if (selector) selector.classList.add("hidden");
+}
+
+function seleccionarPerfiladoraYSubir() {
+    const hornoIndex = actual;
+    const perfiladoraId = document.getElementById("perfiladoraSeleccionada").value;
+    const perfiladora = perfiladoras.find((item) => item.id === perfiladoraId);
+    if (!perfiladora || ciclosDisponibles(perfiladora) < 1) {
+        alert("La perfiladora seleccionada ya no tiene ciclos disponibles. Elige otra.");
+        ver(actual);
+        return;
+    }
+
+    cancelarSeleccionPerfiladora();
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "application/pdf";
+    input.addEventListener("change", async (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+        if (!isPdf) {
+            alert("Selecciona un archivo PDF.");
+            return;
+        }
+
+        try {
+            const nombre = file.name.replace(/\.pdf$/i, "").trim();
+            if (!validarNoVacio(nombre, "El nombre del perfil no puede quedar vacío.")) return;
+
+            const perfiladoraActual = perfiladoras.find((item) => item.id === perfiladoraId);
+            if (!perfiladoraActual || ciclosDisponibles(perfiladoraActual) < 1) {
+                alert("La perfiladora alcanzó su límite de ciclos. El perfil no se registró.");
+                ver(actual);
+                return;
+            }
+
+            if (file.size > 15 * 1024 * 1024) {
+                alert("El PDF no puede superar 15 MB.");
+                return;
+            }
+            const pdfId = await guardarPdfLocal(file);
+            const fechaISO = new Date().toISOString();
+            const vigencia = 15;
+            const expirationISO = new Date(Date.now() + vigencia * 24 * 60 * 60 * 1000).toISOString();
+            const perfil = {
+                nombre,
+                pdfId,
+                pdfName: file.name,
+                usuario: getUsuarioActual(),
+                fecha: new Date().toLocaleDateString(),
+                fechaISO,
+                validityDays: vigencia,
+                expirationISO,
+                perfiladoraId,
+                perfiladoraModelo: perfiladoraActual.modelo,
+                perfiladoraSerie: perfiladoraActual.serie,
+                perfiladoraFolioScrap: perfiladoraActual.folioScrap
+            };
+
+            if (!hornos[hornoIndex]) {
+                alert("El horno seleccionado ya no está disponible. El perfil no se registró.");
+                return;
+            }
+            hornos[hornoIndex].perfiles.push(perfil);
+            perfiladoraActual.ciclosUsados = Number(perfiladoraActual.ciclosUsados || 0) + 1;
+            if (!await guardarHornos()) {
+                hornos[hornoIndex].perfiles.pop();
+                perfiladoraActual.ciclosUsados -= 1;
+                return;
+            }
+
+            ver(hornoIndex);
+            render();
+        } catch (error) {
+            console.error(error);
+            alert(error.message || "No se pudo guardar el PDF.");
+        }
+    });
+    input.click();
+}
+
+async function initializeApp() {
+    try {
+        limpiarCredencialesLocales();
+        const session = await apiRequest("/api/session");
+        currentUser = session.user;
+        await iniciarAplicacionAutenticada();
+    } catch (error) {
+        if (error.status === 401) {
+            mostrarInicioSesion();
+            return;
+        }
+        console.error("No se pudo iniciar la aplicación:", error);
+        alert(`No se pudo iniciar la aplicación: ${error.message}`);
+    }
+}
+
+document.getElementById("loginForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const errorElement = document.getElementById("loginError");
+    const submitButton = document.getElementById("loginButton");
+    submitButton.disabled = true;
+    errorElement.textContent = "";
+    try {
+        const session = await apiRequest("/api/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                username: document.getElementById("username").value.trim(),
+                password: document.getElementById("password").value
+            })
+        });
+        currentUser = session.user;
+        document.getElementById("password").value = "";
+        await iniciarAplicacionAutenticada();
+    } catch (error) {
+        errorElement.textContent = error.message;
+    } finally {
+        submitButton.disabled = false;
+    }
+});
+
+document.getElementById("logoutButton").addEventListener("click", cerrarSesion);
+initializeApp();
