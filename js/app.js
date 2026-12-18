@@ -8,10 +8,18 @@ const supabase = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONF
 
 const ROLE_PERMISSIONS = {
     admin: { canAddHorno: true, canAddPerfil: true, canDelete: true, canManagePerfiladoras: true },
-    nivel1: { canAddHorno: true, canAddPerfil: true, canDelete: false, canManagePerfiladoras: false },
+    nivel1: { canAddHorno: true, canAddPerfil: true, canDelete: false, canManagePerfiladoras: true },
     nivel2: { canAddHorno: true, canAddPerfil: true, canDelete: true, canManagePerfiladoras: true },
     nivel3: { canAddHorno: true, canAddPerfil: true, canDelete: true, canManagePerfiladoras: true },
     nivel4: { canAddHorno: true, canAddPerfil: true, canDelete: true, canManagePerfiladoras: true }
+};
+
+const ROLE_LABELS = {
+    admin: "Administrador",
+    nivel1: "Técnico",
+    nivel2: "Supervisor",
+    nivel3: "Ingeniero",
+    nivel4: "Nivel 4"
 };
 
 let hornos = [];
@@ -51,6 +59,7 @@ async function iniciarAplicacionAutenticada() {
     document.getElementById("loginView").classList.add("hidden");
     document.getElementById("appView").classList.remove("hidden");
     document.getElementById("cloudStatus").textContent = `Supabase · ${getCurrentUser()}`;
+    configurarAdministracionUsuarios();
 }
 
 async function cerrarSesion() {
@@ -776,3 +785,56 @@ document.getElementById("loginForm").addEventListener("submit", async (event) =>
 
 document.getElementById("logoutButton").addEventListener("click", cerrarSesion);
 initializeApp();
+
+function configurarAdministracionUsuarios() {
+    const role = currentUserRole();
+    if (!["admin", "nivel3"].includes(role)) return;
+
+    document.getElementById("usersSection").classList.remove("hidden");
+    const engineerOption = document.getElementById("newUserEngineerOption");
+    const adminOption = document.getElementById("newUserAdminOption");
+    engineerOption.classList.toggle("hidden", role !== "admin");
+    adminOption.classList.toggle("hidden", role !== "admin");
+}
+
+document.getElementById("createUserForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const errorElement = document.getElementById("createUserError");
+    errorElement.textContent = "";
+
+    const role = currentUserRole();
+    const targetRole = document.getElementById("newUserRole").value;
+    if (role !== "admin" && !["nivel1", "nivel2"].includes(targetRole)) {
+        errorElement.textContent = "Los ingenieros solo pueden dar de alta técnicos y supervisores.";
+        return;
+    }
+
+    try {
+        const sessionResult = await supabase.auth.getSession();
+        const accessToken = sessionResult.data.session?.access_token;
+        if (!accessToken) throw new Error("La sesión expiró. Inicia sesión nuevamente.");
+
+        const response = await fetch(`${SUPABASE_CONFIG.functionsUrl}/admin-create-user`, {
+            method: "POST",
+            headers: {
+                "Authorization": `Bearer ${accessToken}`,
+                "Content-Type": "application/json",
+                apikey: SUPABASE_CONFIG.anonKey
+            },
+            body: JSON.stringify({
+                email: document.getElementById("newUserEmail").value.trim(),
+                password: document.getElementById("newUserPassword").value,
+                username: document.getElementById("newUserName").value.trim(),
+                role: targetRole
+            })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `Error del servidor (${response.status}).`);
+
+        document.getElementById("createUserForm").reset();
+        alert(`Usuario ${ROLE_LABELS[targetRole]} dado de alta.`);
+    } catch (error) {
+        console.error(error);
+        errorElement.textContent = error.message || "No se pudo dar de alta el usuario.";
+    }
+});
