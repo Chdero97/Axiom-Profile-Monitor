@@ -4,6 +4,21 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Axiom | Control de Hornos SMT</title>
+    <script>
+        (() => {
+            if (!window.location.search) return;
+            const sensitive = ["username", "password", "email", "token", "access_token", "refresh_token"];
+            const url = new URL(window.location.href);
+            let changed = false;
+            sensitive.forEach((key) => {
+                if (url.searchParams.has(key)) {
+                    url.searchParams.delete(key);
+                    changed = true;
+                }
+            });
+            if (changed) window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+        })();
+    </script>
     <link rel="stylesheet" href="css/estilos.css">
 </head>
 <body>
@@ -19,12 +34,12 @@
     </header>
 
     <main id="loginView" class="login-view">
-        <form id="loginForm" class="form-panel login-panel">
+        <form id="loginForm" class="form-panel login-panel" method="post" action="#">
             <span class="eyebrow">ACCESO SEGURO</span>
             <h2>Iniciar sesión</h2>
             <p>Ingresa con el usuario que configuró el administrador del sistema.</p>
-            <label for="username">Correo electrónico<input id="username" name="username" type="email" autocomplete="username" required></label>
-            <label for="password">Contraseña<input id="password" name="password" type="password" autocomplete="current-password" required></label>
+            <label for="username">Correo electrónico<input id="username" type="email" autocomplete="username" required></label>
+            <label for="password">Contraseña<input id="password" type="password" autocomplete="current-password" required></label>
             <p id="loginError" class="login-error" role="alert" aria-live="polite"></p>
             <button id="loginButton" class="button-primary" type="submit">Entrar</button>
         </form>
@@ -35,117 +50,132 @@
             <span class="local-status"><span class="status-dot" aria-hidden="true"></span><span id="cloudStatus">Supabase</span></span>
             <button id="logoutButton" class="button-secondary" type="button">Cerrar sesión</button>
         </div>
+        <div class="app-shell">
+            <aside id="sideMenu" class="side-menu">
+                <button id="menuToggle" class="menu-toggle" type="button" aria-expanded="true">☰ <span>Menú</span></button>
+                <nav aria-label="Opciones principales">
+                    <button type="button" class="menu-item" data-action="home">▦ <span>Hornos</span></button>
+                    <button type="button" id="menuAltaHorno" class="menu-item" data-action="alta-horno">＋ <span>Alta de horno</span></button>
+                    <button type="button" id="menuAltaPerfiladora" class="menu-item" data-action="alta-perfiladora">＋ <span>Alta de perfiladora</span></button>
+                    <button type="button" id="menuUsuarios" class="menu-item hidden" data-action="usuarios">♙ <span>Usuarios</span></button>
+                    <button type="button" class="menu-item" data-action="eliminados">⌛ <span>Historial eliminado</span></button>
+                </nav>
+            </aside>
 
-        <div id="home">
-            <section class="page-intro">
-                <div>
-                    <span class="eyebrow">PANEL DE OPERACIÓN</span>
-                    <h2>Control de hornos</h2>
-                    <p>Consulta equipos, administra perfiladoras y comparte el historial de perfiles mediante Supabase.</p>
+            <div class="app-content">
+                <div id="home">
+                    <section class="page-intro">
+                        <div>
+                            <span class="eyebrow">PANEL DE OPERACIÓN</span>
+                            <h2>Control de hornos</h2>
+                            <p>Selecciona un horno para consultar o agregar perfiles.</p>
+                        </div>
+                    </section>
+                    <section class="content-section">
+                        <div class="section-heading">
+                            <div>
+                                <span class="eyebrow">EQUIPOS</span>
+                                <h2>Hornos y vigencia</h2>
+                            </div>
+                        </div>
+                        <div id="hornos" class="grid"></div>
+                    </section>
                 </div>
-                <button id="altaButton" class="button-primary" onclick="toggleAlta()">+ Alta de horno</button>
-            </section>
-            <section id="usersSection" class="content-section hidden">
-                <div class="section-heading">
-                    <div>
-                        <span class="eyebrow">ADMINISTRACIÓN</span>
-                        <h2>Usuarios y permisos</h2>
-                    </div>
-                </div>
-                <form id="createUserForm" class="form-panel">
-                    <div class="form-grid">
-                        <label for="newUserName">Nombre de usuario<input id="newUserName" required></label>
-                        <label for="newUserEmail">Correo<input id="newUserEmail" type="email" required></label>
-                        <label for="newUserPassword">Contraseña<input id="newUserPassword" type="password" minlength="8" required></label>
-                        <label for="newUserRole">Nivel
-                            <select id="newUserRole">
-                                <option value="nivel1">Técnico</option>
-                                <option value="nivel2">Supervisor</option>
-                                <option id="newUserEngineerOption" value="nivel3">Ingeniero</option>
-                                <option id="newUserAdminOption" value="admin">Administrador</option>
-                            </select>
-                        </label>
-                    </div>
-                    <button class="button-primary" type="submit">Dar de alta usuario</button>
-                    <p id="createUserError" class="login-error" role="alert"></p>
-                </form>
-            </section>
-            <div id="alta" class="form-panel hidden">
-                <div class="form-grid">
-                    <label for="equipo">Número de equipo<input id="equipo" placeholder="Ej. Horno 01"></label>
-                    <label for="tipo">Tipo de horno<select id="tipo">
-                        <option>Convección</option>
-                        <option>Vacío</option>
-                        <option>Curado</option>
-                    </select></label>
-                    <label for="linea">Línea<input id="linea" placeholder="Ej. Línea 1"></label>
-                </div>
-                <button onclick="guardarHorno()">Guardar horno</button>
-            </div>
-            <section class="profile-machines-section content-section">
-                <div class="section-heading">
-                    <div>
-                        <span class="eyebrow">HERRAMIENTAS</span>
-                        <h2>Registro de perfiladoras</h2>
-                    </div>
-                    <button id="altaPerfiladoraButton" type="button" class="button-secondary" onclick="toggleAltaPerfiladora()">+ Alta de perfiladora</button>
-                </div>
-                <div id="altaPerfiladora" class="form-panel hidden">
-                    <div class="form-grid">
-                        <label for="perfiladoraModelo">Modelo<input id="perfiladoraModelo" type="text" placeholder="Modelo" required></label>
-                        <label for="perfiladoraFolioScrap">Folio de Scrap<input id="perfiladoraFolioScrap" type="text" placeholder="Folio de Scrap" required></label>
-                        <label for="perfiladoraSerie">Número de serie<input id="perfiladoraSerie" type="text" placeholder="Número de serie" required></label>
-                        <label for="perfiladoraCiclosPermitidos">Ciclos permitidos<input id="perfiladoraCiclosPermitidos" type="number" min="1" step="1" placeholder="Cantidad de ciclos" required></label>
-                    </div>
-                    <button type="button" onclick="guardarPerfiladora()">Guardar perfiladora</button>
-                </div>
-                <div id="perfiladoras" class="grid"></div>
-            </section>
-            <section class="content-section">
-                <div class="section-heading">
-                    <div>
-                        <span class="eyebrow">EQUIPOS</span>
-                        <h2>Hornos registrados</h2>
-                    </div>
-                </div>
-                <div id="hornos" class="grid"></div>
-            </section>
 
-            <section class="content-section history-section">
-                <div class="section-heading">
-                    <div>
-                        <span class="eyebrow">REGISTRO</span>
-                        <h2>Historial de eliminados</h2>
+                <div id="actionWorkspace" class="action-workspace hidden">
+                    <div class="action-toolbar">
+                        <button type="button" class="button-secondary" onclick="cerrarAccion()">← Atrás</button>
+                        <button type="button" class="button-secondary" onclick="cerrarAccion()">Cancelar</button>
                     </div>
-                </div>
-                <div id="eliminados"></div>
-            </section>
-        </div>
 
-        <div id="detalle" class="hidden">
-            <div class="detail-heading">
-                <button class="button-secondary" onclick="volver()">← Regresar</button>
-                <div>
-                    <span class="eyebrow">HISTORIAL DEL EQUIPO</span>
-                    <h2 id="titulo"></h2>
+                    <section id="altaHornoPanel" class="action-panel hidden">
+                        <div class="section-heading">
+                            <div><span class="eyebrow">REGISTRO</span><h2>Alta de horno</h2></div>
+                        </div>
+                        <div id="alta" class="form-panel">
+                            <div class="form-grid">
+                                <label for="equipo">Número de equipo<input id="equipo" placeholder="Ej. Horno 01"></label>
+                                <label for="tipo">Tipo de horno<select id="tipo">
+                                    <option>Convección</option>
+                                    <option>Vacío</option>
+                                    <option>Curado</option>
+                                </select></label>
+                                <label for="linea">Línea<input id="linea" placeholder="Ej. Línea 1"></label>
+                            </div>
+                            <button type="button" onclick="guardarHorno()">Guardar horno</button>
+                        </div>
+                    </section>
+
+                    <section id="altaPerfiladoraPanel" class="action-panel hidden">
+                        <div class="section-heading">
+                            <div><span class="eyebrow">HERRAMIENTAS</span><h2>Alta de perfiladora</h2></div>
+                        </div>
+                        <div id="altaPerfiladora" class="form-panel">
+                            <div class="form-grid">
+                                <label for="perfiladoraModelo">Modelo<input id="perfiladoraModelo" type="text" required></label>
+                                <label for="perfiladoraFolioScrap">Folio de Scrap<input id="perfiladoraFolioScrap" type="text" required></label>
+                                <label for="perfiladoraSerie">Número de serie<input id="perfiladoraSerie" type="text" required></label>
+                                <label for="perfiladoraCiclosPermitidos">Ciclos permitidos<input id="perfiladoraCiclosPermitidos" type="number" min="1" step="1" required></label>
+                            </div>
+                            <button type="button" onclick="guardarPerfiladora()">Guardar perfiladora</button>
+                        </div>
+                        <div id="perfiladoras" class="grid"></div>
+                    </section>
+
+                    <section id="usuariosPanel" class="action-panel hidden">
+                        <div id="usersSection">
+                            <div class="section-heading">
+                                <div><span class="eyebrow">ADMINISTRACIÓN</span><h2>Usuarios y permisos</h2></div>
+                            </div>
+                            <form id="createUserForm" class="form-panel">
+                                <div class="form-grid">
+                                    <label for="newUserName">Nombre de usuario<input id="newUserName" required></label>
+                                    <label for="newUserEmail">Correo<input id="newUserEmail" type="email" required></label>
+                                    <label for="newUserPassword">Contraseña<input id="newUserPassword" type="password" minlength="8" required></label>
+                                    <label for="newUserRole">Nivel
+                                        <select id="newUserRole">
+                                            <option value="nivel1">Técnico</option>
+                                            <option value="nivel2">Supervisor</option>
+                                            <option id="newUserEngineerOption" value="nivel3">Ingeniero</option>
+                                            <option id="newUserAdminOption" value="admin">Administrador</option>
+                                        </select>
+                                    </label>
+                                </div>
+                                <button class="button-primary" type="submit">Dar de alta usuario</button>
+                                <p id="createUserError" class="login-error" role="alert"></p>
+                            </form>
+                        </div>
+                    </section>
+
+                    <section id="eliminadosPanel" class="action-panel hidden">
+                        <div class="section-heading">
+                            <div><span class="eyebrow">REGISTRO</span><h2>Historial de eliminados</h2></div>
+                        </div>
+                        <div id="eliminados"></div>
+                    </section>
                 </div>
-                <button id="nuevoPerfilBtn" class="button-primary" onclick="nuevoPerfil()">+ Agregar perfil</button>
+
+                <div id="detalle" class="hidden">
+                    <div class="detail-heading">
+                        <button class="button-secondary" onclick="volver()">← Regresar</button>
+                        <div>
+                            <span class="eyebrow">HISTORIAL DEL EQUIPO</span>
+                            <h2 id="titulo"></h2>
+                        </div>
+                        <button id="nuevoPerfilBtn" class="button-primary" onclick="nuevoPerfil()">+ Agregar perfil</button>
+                    </div>
+                    <div id="selectorPerfiladora" class="profile-selector hidden">
+                        <label for="perfiladoraSeleccionada">Perfiladora utilizada para realizar este perfil</label>
+                        <select id="perfiladoraSeleccionada"></select>
+                        <button type="button" onclick="seleccionarPerfiladoraYSubir()">Continuar y seleccionar PDF</button>
+                        <button type="button" class="button-secondary" onclick="cancelarSeleccionPerfiladora()">Cancelar</button>
+                    </div>
+                    <table>
+                        <thead><tr><th>Fecha</th><th>Perfil</th></tr></thead>
+                        <tbody id="historial"></tbody>
+                    </table>
+                </div>
             </div>
-            <div id="selectorPerfiladora" class="profile-selector hidden">
-                <label for="perfiladoraSeleccionada">Perfiladora utilizada para realizar este perfil</label>
-                <select id="perfiladoraSeleccionada"></select>
-                <button type="button" onclick="seleccionarPerfiladoraYSubir()">Continuar y seleccionar PDF</button>
-                <button type="button" class="button-secondary" onclick="cancelarSeleccionPerfiladora()">Cancelar</button>
-            </div>
-            <table>
-                <thead>
-                    <tr>
-                        <th>Fecha</th>
-                        <th>Perfil</th>
-                    </tr>
-                </thead>
-                <tbody id="historial"></tbody>
-            </table>
         </div>
     </main>
 
