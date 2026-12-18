@@ -59,15 +59,21 @@ async function iniciarAplicacionAutenticada() {
     document.getElementById("loginView").classList.add("hidden");
     document.getElementById("appView").classList.remove("hidden");
     document.getElementById("cloudStatus").textContent = `Supabase · ${getCurrentUser()}`;
+    configurarNavegacion();
     configurarAdministracionUsuarios();
 }
 
 async function cerrarSesion() {
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-        console.error("No se pudo cerrar la sesión:", error);
-        alert(error.message);
-        return;
+    try {
+        const { error } = await supabase.auth.signOut({ scope: "local" });
+        if (error && !/session.*missing/i.test(error.message || "") && error.message !== "Auth session missing!") {
+            console.error("No se pudo cerrar la sesión:", error);
+            alert(error.message);
+        }
+    } catch (error) {
+        if (!/session.*missing/i.test(error?.message || "")) {
+            console.error("No se pudo cerrar la sesión:", error);
+        }
     }
     currentUser = null;
     hornos = [];
@@ -284,9 +290,9 @@ async function guardarPerfiladora() {
     ["perfiladoraModelo", "perfiladoraFolioScrap", "perfiladoraSerie", "perfiladoraCiclosPermitidos"].forEach((id) => {
         document.getElementById(id).value = "";
     });
-    document.getElementById("altaPerfiladora").classList.add("hidden");
     renderPerfiladoras();
     alert("Perfiladora registrada correctamente.");
+    cerrarAccion();
 }
 
 function renderPerfiladoras() {
@@ -428,6 +434,7 @@ async function guardarHorno() {
     equipo.value = "";
     linea.value = "";
     render();
+    cerrarAccion();
 }
 
 function render() {
@@ -441,8 +448,10 @@ function render() {
     hornos.forEach((h, i) => {
         let indicador = '<div class="counter red">🔴 SIN PERFIL</div>';
 
+        let perfilActual = "";
         if (h.perfiles.length) {
             const last = h.perfiles[h.perfiles.length - 1];
+            perfilActual = `<p><strong>Perfil:</strong> ${escaparHTML(last.nombre || "Sin nombre")}</p>`;
             let daysLeft = null;
             if (last.expirationISO) {
                 daysLeft = diasRestantes(last.expirationISO);
@@ -465,6 +474,7 @@ function render() {
                 <h3>${escaparHTML(h.equipo)}</h3>
                 <p>${escaparHTML(h.tipo)}</p>
                 <p>${escaparHTML(h.linea)}</p>
+                ${perfilActual}
                 ${indicador}
                 <button onclick="ver(${i})">Ver historial</button>
                 ${permiteEliminar ? `<button onclick="borrarHorno(${i})">Borrar horno</button>` : ""}
@@ -788,13 +798,72 @@ initializeApp();
 
 function configurarAdministracionUsuarios() {
     const role = currentUserRole();
-    if (!["admin", "nivel3"].includes(role)) return;
+    const canManageUsers = ["admin", "nivel3"].includes(role);
+    document.getElementById("menuUsuarios").classList.toggle("hidden", !canManageUsers);
+    if (!canManageUsers) return;
 
-    document.getElementById("usersSection").classList.remove("hidden");
     const engineerOption = document.getElementById("newUserEngineerOption");
     const adminOption = document.getElementById("newUserAdminOption");
     engineerOption.classList.toggle("hidden", role !== "admin");
     adminOption.classList.toggle("hidden", role !== "admin");
+}
+
+function configurarNavegacion() {
+    document.querySelectorAll("[data-action]").forEach((button) => {
+        button.addEventListener("click", () => abrirAccion(button.dataset.action));
+    });
+
+    document.getElementById("menuToggle").addEventListener("click", () => {
+        const menu = document.getElementById("sideMenu");
+        const collapsed = menu.classList.toggle("collapsed");
+        document.getElementById("menuToggle").setAttribute("aria-expanded", String(!collapsed));
+    });
+
+    document.getElementById("menuAltaHorno").classList.toggle("hidden", !hasPermission("canAddHorno"));
+    document.getElementById("menuAltaPerfiladora").classList.toggle("hidden", !hasPermission("canManagePerfiladoras"));
+}
+
+function abrirAccion(action) {
+    if (action === "home") {
+        cerrarAccion();
+        return;
+    }
+
+    const permitted = {
+        "alta-horno": hasPermission("canAddHorno"),
+        "alta-perfiladora": hasPermission("canManagePerfiladoras"),
+        usuarios: ["admin", "nivel3"].includes(currentUserRole()),
+        eliminados: true
+    };
+    if (permitted[action] === false) {
+        alert("No tienes permiso para abrir esta opción.");
+        return;
+    }
+
+    document.getElementById("home").classList.add("hidden");
+    document.getElementById("detalle").classList.add("hidden");
+    document.getElementById("actionWorkspace").classList.remove("hidden");
+    ["altaHornoPanel", "altaPerfiladoraPanel", "usuariosPanel", "eliminadosPanel"].forEach((id) => {
+        document.getElementById(id).classList.add("hidden");
+    });
+
+    const panels = {
+        "alta-horno": "altaHornoPanel",
+        "alta-perfiladora": "altaPerfiladoraPanel",
+        usuarios: "usuariosPanel",
+        eliminados: "eliminadosPanel"
+    };
+    document.getElementById(panels[action]).classList.remove("hidden");
+    document.querySelectorAll("[data-action]").forEach((button) => {
+        button.classList.toggle("active", button.dataset.action === action);
+    });
+}
+
+function cerrarAccion() {
+    document.getElementById("actionWorkspace").classList.add("hidden");
+    document.getElementById("detalle").classList.add("hidden");
+    document.getElementById("home").classList.remove("hidden");
+    document.querySelectorAll("[data-action]").forEach((button) => button.classList.remove("active"));
 }
 
 document.getElementById("createUserForm").addEventListener("submit", async (event) => {
