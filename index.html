@@ -128,4 +128,29 @@
                 <div>
                     <span class="eyebrow">HISTORIAL DEL EQUIPO</span>
                     <h2 id="titulo"></h2>
-       
+                </div>
+                <button id="nuevoPerfilBtn" class="button-primary" onclick="nuevoPerfil()">+ Agregar perfil</button>
+            </div>
+            <div id="selectorPerfiladora" class="profile-selector hidden">
+                <label for="perfiladoraSeleccionada">Perfiladora utilizada para realizar este perfil</label>
+                <select id="perfiladoraSeleccionada"></select>
+                <button type="button" onclick="seleccionarPerfiladoraYSubir()">Continuar y seleccionar PDF</button>
+                <button type="button" class="button-secondary" onclick="cancelarSeleccionPerfiladora()">Cancelar</button>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Fecha</th>
+                        <th>Perfil</th>
+                    </tr>
+                </thead>
+                <tbody id="historial"></tbody>
+            </table>
+        </div>
+    </main>
+
+    <script src="js/supabase-config.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
