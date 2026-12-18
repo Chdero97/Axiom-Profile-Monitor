@@ -138,6 +138,80 @@ header {
     font-size: 13px;
 }
 
+.app-shell {
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr);
+    gap: 24px;
+    padding-top: 24px;
+}
+
+.side-menu {
+    align-self: start;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    transition: width 160ms ease;
+}
+
+.side-menu nav {
+    display: grid;
+    gap: 4px;
+    padding: 8px;
+}
+
+.menu-toggle,
+.menu-item {
+    width: calc(100% - 16px);
+    justify-content: flex-start;
+    margin: 8px;
+    white-space: nowrap;
+}
+
+.menu-item {
+    width: 100%;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    color: #414437;
+}
+
+.menu-item.active,
+.menu-item:hover {
+    background: #edf4c9;
+}
+
+.side-menu.collapsed {
+    width: 58px;
+}
+
+.side-menu.collapsed span {
+    display: none;
+}
+
+.app-content {
+    min-width: 0;
+}
+
+.action-workspace {
+    padding: 8px 0 24px;
+}
+
+.action-toolbar {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 18px;
+}
+
+.action-panel {
+    max-width: 860px;
+}
+
+.action-panel .form-panel {
+    margin-top: 0;
+}
+
 .local-status {
     display: inline-flex;
     align-items: center;
@@ -560,6 +634,26 @@ button:disabled {
 }
 
 @media (max-width: 700px) {
+    .app-shell {
+        grid-template-columns: 58px minmax(0, 1fr);
+        gap: 12px;
+    }
+
+    .side-menu {
+        width: 58px;
+    }
+
+    .side-menu span,
+    .menu-toggle span {
+        display: none;
+    }
+
+    .menu-toggle,
+    .menu-item {
+        justify-content: center;
+        padding-inline: 8px;
+    }
+
     header {
         min-height: 78px;
         gap: 13px;
